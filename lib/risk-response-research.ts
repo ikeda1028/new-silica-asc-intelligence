@@ -129,10 +129,7 @@ export async function buildRiskResponseResearch(target: string): Promise<RiskRes
           })
         }
       ],
-      tools: [{ type: "web_search_preview" }],
-      reasoning: {
-        effort: "low"
-      }
+      tools: [{ type: "web_search_preview" }]
     });
 
     let usedModel = model;

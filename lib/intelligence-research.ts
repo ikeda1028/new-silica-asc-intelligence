@@ -320,9 +320,6 @@ async function buildChatGptReport(input: {
       format: {
         type: "json_object"
       }
-    },
-    reasoning: {
-      effort: "low"
     }
   });
 
