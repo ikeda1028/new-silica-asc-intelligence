@@ -2,7 +2,7 @@ import OpenAI from "openai";
 import { z } from "zod";
 import { countryFocus } from "@/lib/country-layer";
 import { baseMovements, quadrantTable } from "@/lib/era-map";
-import { getOpenAiApiKey, getOpenAiKeyStatus, getOpenAiModel } from "@/lib/openai-config";
+import { getOpenAiApiKey, getOpenAiFallbackModel, getOpenAiKeyStatus, getOpenAiModel } from "@/lib/openai-config";
 import { saveIntelligenceResearchReport } from "@/lib/repository";
 import type { CrawledItem, Source } from "@/lib/types";
 
@@ -283,9 +283,10 @@ async function buildChatGptReport(input: {
   if (!apiKey) return null;
 
   const model = getOpenAiModel();
-  const openai = new OpenAI({ apiKey, timeout: 20_000, maxRetries: 0 });
-  const response = await openai.responses.create({
-    model,
+  const fallbackModel = getOpenAiFallbackModel();
+  const openai = new OpenAI({ apiKey, timeout: 12_000, maxRetries: 0 });
+  const createReport = (selectedModel: string) => openai.responses.create({
+    model: selectedModel,
     instructions: [
       "あなたは新素材、知財、規制、産学連携、事業開発を横断する日本語のインテリジェンスリサーチャーです。",
       "入力された企業・研究機関・自治体・用途領域が、ニューシリカASCにとって導入先、共同研究先、競合、規制論点、または市場機会としてどの意味を持つかを書いてください。",
@@ -325,10 +326,20 @@ async function buildChatGptReport(input: {
     }
   });
 
+  let usedModel = model;
+  let response;
+  try {
+    response = await createReport(model);
+  } catch (error) {
+    if (model === fallbackModel) throw error;
+    usedModel = fallbackModel;
+    response = await createReport(fallbackModel);
+  }
+
   const raw = response.output_text || "{}";
   return {
     report: researchReportSchema.parse(JSON.parse(raw)),
-    model
+    model: usedModel
   };
 }
 

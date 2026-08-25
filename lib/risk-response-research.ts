@@ -1,6 +1,6 @@
 import OpenAI from "openai";
 import { z } from "zod";
-import { getOpenAiApiKey, getOpenAiKeyStatus, getOpenAiModel } from "@/lib/openai-config";
+import { getOpenAiApiKey, getOpenAiFallbackModel, getOpenAiKeyStatus, getOpenAiModel } from "@/lib/openai-config";
 import { saveRiskResponseResearchReport } from "@/lib/repository";
 
 const sourceSchema = z.object({
@@ -66,11 +66,12 @@ export async function buildRiskResponseResearch(target: string): Promise<RiskRes
   }
 
   const model = getOpenAiModel();
-  const openai = new OpenAI({ apiKey, timeout: 20_000, maxRetries: 0 });
+  const fallbackModel = getOpenAiFallbackModel();
+  const openai = new OpenAI({ apiKey, timeout: 12_000, maxRetries: 0 });
 
   try {
-    const response = await openai.responses.create({
-      model,
+    const createResearch = (selectedModel: string) => openai.responses.create({
+      model: selectedModel,
       instructions: [
         "あなたは企業リスク、政策、技術、サステナビリティ、レピュテーション調査のリサーチャーです。",
         "Web検索を使い、対象企業・団体が主要リスクに対してどのような対策を打っているかを調べます。",
@@ -134,10 +135,20 @@ export async function buildRiskResponseResearch(target: string): Promise<RiskRes
       }
     });
 
+    let usedModel = model;
+    let response;
+    try {
+      response = await createResearch(model);
+    } catch (error) {
+      if (model === fallbackModel) throw error;
+      usedModel = fallbackModel;
+      response = await createResearch(fallbackModel);
+    }
+
     const parsed = riskResearchSchema.parse(JSON.parse(extractJson(response.output_text || "{}")));
     const research = {
       ...parsed,
-      analysisMode: `ChatGPT検索調査 / ${model}`
+      analysisMode: `ChatGPT検索調査 / ${usedModel}`
     };
     await persistRiskResponseResearch(research);
     return research;

@@ -1,6 +1,6 @@
 import OpenAI from "openai";
 import { z } from "zod";
-import { getOpenAiApiKey, getOpenAiModel } from "@/lib/openai-config";
+import { getOpenAiApiKey, getOpenAiFallbackModel, getOpenAiModel } from "@/lib/openai-config";
 import type { Analysis, CrawledItem } from "@/lib/types";
 
 const analysisSchema = z.object({
@@ -40,9 +40,11 @@ export async function analyzeItem(item: CrawledItem) {
     return createFallbackAnalysis(item);
   }
 
-  const openai = new OpenAI({ apiKey, timeout: 20_000, maxRetries: 0 });
-  const completion = await openai.chat.completions.create({
-    model: getOpenAiModel(),
+  const openai = new OpenAI({ apiKey, timeout: 12_000, maxRetries: 0 });
+  const model = getOpenAiModel();
+  const fallbackModel = getOpenAiFallbackModel();
+  const createCompletion = (selectedModel: string) => openai.chat.completions.create({
+    model: selectedModel,
     response_format: { type: "json_object" },
     messages: [
       {
@@ -61,6 +63,14 @@ export async function analyzeItem(item: CrawledItem) {
       }
     ]
   });
+
+  let completion;
+  try {
+    completion = await createCompletion(model);
+  } catch (error) {
+    if (model === fallbackModel) throw error;
+    completion = await createCompletion(fallbackModel);
+  }
 
   const parsed = analysisSchema.parse(JSON.parse(completion.choices[0]?.message.content || "{}"));
   return {
