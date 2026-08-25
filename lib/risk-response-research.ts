@@ -66,7 +66,7 @@ export async function buildRiskResponseResearch(target: string): Promise<RiskRes
   }
 
   const model = getOpenAiModel();
-  const openai = new OpenAI({ apiKey });
+  const openai = new OpenAI({ apiKey, timeout: 20_000, maxRetries: 0 });
 
   try {
     const response = await openai.responses.create({

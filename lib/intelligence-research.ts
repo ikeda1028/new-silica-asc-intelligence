@@ -283,7 +283,7 @@ async function buildChatGptReport(input: {
   if (!apiKey) return null;
 
   const model = getOpenAiModel();
-  const openai = new OpenAI({ apiKey });
+  const openai = new OpenAI({ apiKey, timeout: 20_000, maxRetries: 0 });
   const response = await openai.responses.create({
     model,
     instructions: [

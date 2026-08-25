@@ -40,7 +40,7 @@ export async function analyzeItem(item: CrawledItem) {
     return createFallbackAnalysis(item);
   }
 
-  const openai = new OpenAI({ apiKey });
+  const openai = new OpenAI({ apiKey, timeout: 20_000, maxRetries: 0 });
   const completion = await openai.chat.completions.create({
     model: getOpenAiModel(),
     response_format: { type: "json_object" },
