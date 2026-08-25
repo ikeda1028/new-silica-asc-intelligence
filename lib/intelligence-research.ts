@@ -284,43 +284,44 @@ async function buildChatGptReport(input: {
 
   const model = getOpenAiModel();
   const fallbackModel = getOpenAiFallbackModel();
-  const openai = new OpenAI({ apiKey, timeout: 12_000, maxRetries: 0 });
-  const createReport = (selectedModel: string) => openai.responses.create({
+  const openai = new OpenAI({ apiKey, timeout: 20_000, maxRetries: 0 });
+  const systemPrompt = [
+    "あなたは新素材、知財、規制、産学連携、事業開発を横断する日本語のインテリジェンスリサーチャーです。",
+    "入力された企業・研究機関・自治体・用途領域が、ニューシリカASCにとって導入先、共同研究先、競合、規制論点、または市場機会としてどの意味を持つかを書いてください。",
+    "政策・規制、市場・産業、社会・環境、科学・技術の四象限で影響経路を整理してください。",
+    "事実として断定できないことは仮説として表現し、根拠ソースが不足している場合は監視すべき論点として書いてください。",
+    "出力はJSONのみ。キーは title, executiveSummary, structuralPosition, impactAssessment, opportunity, risk, watchPoints, recommendation のみ。"
+  ].join("\n");
+  const userPrompt = JSON.stringify({
+    target: input.target,
+    sectorName: input.sectorName,
+    quadrants: input.quadrants,
+    countries: input.countries,
+    sectorWatchPoints: input.sectorWatchPoints,
+    relatedSources: input.relatedSources,
+    relatedSignals: input.relatedSignals,
+    draftReport: input.localReport,
+    instructions: {
+      language: "Japanese",
+      tone: "経営者や企画責任者が読める、簡潔だが中身の濃いレポート",
+      avoid: "一般論だけ、過度な煽り、根拠のない断定",
+      prefer: "影響の経路、短期/中期/長期、機会、リスク、次に見るデータ",
+      output: "Return valid json only."
+    }
+  });
+  const createReport = (selectedModel: string) => openai.chat.completions.create({
     model: selectedModel,
-    instructions: [
-      "あなたは新素材、知財、規制、産学連携、事業開発を横断する日本語のインテリジェンスリサーチャーです。",
-      "入力された企業・研究機関・自治体・用途領域が、ニューシリカASCにとって導入先、共同研究先、競合、規制論点、または市場機会としてどの意味を持つかを書いてください。",
-      "政策・規制、市場・産業、社会・環境、科学・技術の四象限で影響経路を整理してください。",
-      "事実として断定できないことは仮説として表現し、根拠ソースが不足している場合は監視すべき論点として書いてください。",
-      "出力はJSONのみ。キーは title, executiveSummary, structuralPosition, impactAssessment, opportunity, risk, watchPoints, recommendation のみ。"
-    ].join("\n"),
-    input: [
+    response_format: { type: "json_object" },
+    messages: [
+      {
+        role: "system",
+        content: systemPrompt
+      },
       {
         role: "user",
-        content: JSON.stringify({
-          target: input.target,
-          sectorName: input.sectorName,
-          quadrants: input.quadrants,
-          countries: input.countries,
-          sectorWatchPoints: input.sectorWatchPoints,
-          relatedSources: input.relatedSources,
-          relatedSignals: input.relatedSignals,
-          draftReport: input.localReport,
-          instructions: {
-            language: "Japanese",
-            tone: "経営者や企画責任者が読める、簡潔だが中身の濃いレポート",
-            avoid: "一般論だけ、過度な煽り、根拠のない断定",
-            prefer: "影響の経路、短期/中期/長期、機会、リスク、次に見るデータ",
-            output: "Return valid json only."
-          }
-        })
+        content: userPrompt
       }
-    ],
-    text: {
-      format: {
-        type: "json_object"
-      }
-    }
+    ]
   });
 
   let usedModel = model;
@@ -333,7 +334,7 @@ async function buildChatGptReport(input: {
     response = await createReport(fallbackModel);
   }
 
-  const raw = response.output_text || "{}";
+  const raw = response.choices[0]?.message.content || "{}";
   return {
     report: researchReportSchema.parse(JSON.parse(raw)),
     model: usedModel
