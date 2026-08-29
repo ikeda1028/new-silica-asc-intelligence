@@ -3115,6 +3115,113 @@ select {
   margin-bottom: 18px;
 }
 
+.failure-review-section {
+  margin-bottom: 18px;
+}
+
+.failure-review-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.failure-review-card {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  background: #fbfcfe;
+}
+
+.failure-review-card.priority-high {
+  border-color: #f0b8b2;
+  background: #fff8f7;
+}
+
+.failure-review-card.priority-medium {
+  border-color: #f3d29b;
+  background: #fffbf4;
+}
+
+.failure-review-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.failure-review-top strong {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.failure-review-card h3 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.failure-review-card p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.failure-review-card dl {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.failure-review-card dl div {
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  gap: 8px;
+}
+
+.failure-review-card dt {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 760;
+}
+
+.failure-review-card dd {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.alternative-block {
+  display: grid;
+  gap: 6px;
+}
+
+.alternative-block span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 760;
+}
+
+.alternative-block code {
+  display: block;
+  overflow-wrap: anywhere;
+  padding: 7px 8px;
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  background: white;
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.alternative-block small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .crawl-history-table td {
   vertical-align: top;
 }
@@ -3335,6 +3442,7 @@ select {
   .competitor-points,
   .source-filter-form,
   .source-summary-grid,
+  .failure-review-grid,
   .next-question-grid,
   .history-grid,
   .era-grid,

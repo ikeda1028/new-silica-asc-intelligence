@@ -60,7 +60,7 @@ export type CrawlLog = {
 };
 
 export type CrawlLogWithSource = CrawlLog & {
-  sources?: Pick<Source, "name" | "url" | "country" | "region" | "category"> | null;
+  sources?: Pick<Source, "name" | "url" | "country" | "region" | "category" | "source_type" | "crawl_frequency"> | null;
 };
 
 export type FutureHypothesis = {

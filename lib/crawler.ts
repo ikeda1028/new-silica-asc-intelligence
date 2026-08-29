@@ -15,6 +15,15 @@ type CrawlFailureDiagnosis = {
   httpStatus?: number;
   targetUrl: string;
   mitigation: string;
+  alternativeCollection: AlternativeCollectionPlan;
+};
+
+type AlternativeCollectionPlan = {
+  recommendedMethod: string;
+  candidateUrlPatterns: string[];
+  searchQueries: string[];
+  reviewPriority: "high" | "medium" | "low";
+  reason: string;
 };
 
 class CrawlHttpError extends Error {
@@ -79,7 +88,8 @@ function diagnoseCrawlFailure(error: unknown, source: Source): CrawlFailureDiagn
     blocked,
     httpStatus,
     targetUrl,
-    mitigation: mitigationForFailure(failureType)
+    mitigation: mitigationForFailure(failureType),
+    alternativeCollection: alternativeCollectionForFailure(source, failureType, targetUrl)
   };
 }
 
@@ -118,6 +128,112 @@ function mitigationForFailure(failureType: string) {
     fetch_error: "エラー文を確認し、RSS/API/軽量ニュース一覧への差し替えを検討する。"
   };
   return hints[failureType] ?? hints.fetch_error;
+}
+
+function alternativeCollectionForFailure(source: Source, failureType: string, targetUrl: string): AlternativeCollectionPlan {
+  const origin = safeOrigin(targetUrl) || safeOrigin(source.url) || source.url.replace(/\/+$/, "");
+  const baseQueries = [
+    `site:${origin.replace(/^https?:\/\//, "")} ${source.name} news OR press OR release`,
+    `${source.name} official RSS feed`,
+    `${source.name} sitemap news press release`
+  ];
+  const commonPatterns = [
+    `${origin}/feed`,
+    `${origin}/rss`,
+    `${origin}/news`,
+    `${origin}/press`,
+    `${origin}/sitemap.xml`
+  ];
+
+  const plans: Record<string, AlternativeCollectionPlan> = {
+    access_denied: {
+      recommendedMethod: "HTML直取得から、公式RSS/APIまたはプレスリリース一覧の監視へ変更",
+      candidateUrlPatterns: commonPatterns,
+      searchQueries: baseQueries,
+      reviewPriority: "high",
+      reason: "401/403は継続クロールで改善しにくく、許可された軽量入口へ変える必要があります。"
+    },
+    bot_protection: {
+      recommendedMethod: "bot対策ページを避け、RSS、サイトマップ、公式API、メール配信アーカイブを監視",
+      candidateUrlPatterns: commonPatterns,
+      searchQueries: [...baseQueries, `${source.name} API documentation`],
+      reviewPriority: "high",
+      reason: "Cloudflare/CAPTCHA系は自動取得対象として不安定で、別入口の方が履歴を安定して蓄積できます。"
+    },
+    rate_limited: {
+      recommendedMethod: "頻度をweeklyへ下げ、RSS/APIまたは差分取得へ変更",
+      candidateUrlPatterns: commonPatterns,
+      searchQueries: baseQueries,
+      reviewPriority: "high",
+      reason: "429は短時間の反復取得が拒否されているため、頻度と入口の両方を見直します。"
+    },
+    feed_parse_error: {
+      recommendedMethod: "RSS扱いをWebsiteへ変更、または正しいRSS URLを再探索",
+      candidateUrlPatterns: [`${origin}/feed`, `${origin}/rss`, `${origin}/atom.xml`, `${origin}/index.xml`],
+      searchQueries: [`${source.name} RSS`, `${source.name} Atom feed`, `site:${origin.replace(/^https?:\/\//, "")} rss`],
+      reviewPriority: "medium",
+      reason: "RSSではないHTMLをRSSとして読んでいる可能性があります。"
+    },
+    not_found: {
+      recommendedMethod: "公式サイト内の現行ニュース/プレスページへURL差し替え",
+      candidateUrlPatterns: [`${origin}/news`, `${origin}/press`, `${origin}/media`, `${origin}/updates`],
+      searchQueries: [`${source.name} official news`, `${source.name} press release`, `${source.name} newsroom`],
+      reviewPriority: "medium",
+      reason: "404/410はURL移転の可能性が高く、現行ページの再特定が必要です。"
+    },
+    timeout: {
+      recommendedMethod: "重い詳細ページから、軽量な一覧ページ・RSS・サイトマップへ変更",
+      candidateUrlPatterns: commonPatterns,
+      searchQueries: baseQueries,
+      reviewPriority: "medium",
+      reason: "ページ重量や応答遅延が原因なら、軽い入口に変えると成功率が上がります。"
+    },
+    dns_error: {
+      recommendedMethod: "公式ドメインを再確認し、停止中なら上位機関・アーカイブ・SNS公式発表へ変更",
+      candidateUrlPatterns: [],
+      searchQueries: [`${source.name} official website`, `${source.name} official news`, `${source.name} press release`],
+      reviewPriority: "high",
+      reason: "ドメイン解決不能はURL自体の失効またはネットワーク到達性の問題です。"
+    },
+    tls_error: {
+      recommendedMethod: "HTTPS到達性を確認し、RSS/API/上位公式ページへ変更",
+      candidateUrlPatterns: [`${origin.replace(/^https:/, "http:")}`, `${origin}/news`, `${origin}/feed`],
+      searchQueries: baseQueries,
+      reviewPriority: "medium",
+      reason: "証明書やTLS設定が古い場合、安定クロールに向きません。"
+    },
+    legal_or_geo_block: {
+      recommendedMethod: "利用条件に合う公式API、国際機関ミラー、許可済みデータセットへ変更",
+      candidateUrlPatterns: [],
+      searchQueries: [`${source.name} API`, `${source.name} data portal`, `${source.name} press release`],
+      reviewPriority: "high",
+      reason: "451や地域ブロックは回避ではなく、許可された収集経路への変更が必要です。"
+    },
+    server_error: {
+      recommendedMethod: "一時再試行し、連続失敗ならRSS/サイトマップ/別ニュース一覧へ変更",
+      candidateUrlPatterns: commonPatterns,
+      searchQueries: baseQueries,
+      reviewPriority: "low",
+      reason: "5xxは一時障害の可能性がありますが、継続する場合は別入口が必要です。"
+    },
+    fetch_error: {
+      recommendedMethod: "RSS/API/軽量一覧ページを再探索し、取得方式を見直し",
+      candidateUrlPatterns: commonPatterns,
+      searchQueries: baseQueries,
+      reviewPriority: "medium",
+      reason: "原因が曖昧な失敗は、より構造化された入口に変更すると診断しやすくなります。"
+    }
+  };
+
+  return plans[failureType] ?? plans.fetch_error;
+}
+
+function safeOrigin(url: string) {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return "";
+  }
 }
 
 async function crawlRss(source: Source) {

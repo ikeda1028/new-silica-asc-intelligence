@@ -1,4 +1,4 @@
-import { Activity, AlertTriangle, CheckCircle2, PauseCircle, Plus, Save, Search, ShieldAlert } from "lucide-react";
+import { Activity, AlertTriangle, CheckCircle2, PauseCircle, Plus, Save, Search, ShieldAlert, Shuffle } from "lucide-react";
 import Link from "next/link";
 import { listCrawlLogs, listSources } from "@/lib/repository";
 import { isSupabaseAdminConfigured } from "@/lib/supabase";
@@ -23,6 +23,7 @@ export default async function SourcesPage({ searchParams }: { searchParams?: Pro
   const selectedCategory = typeof params?.category === "string" ? params.category : "";
   const sources = await listSources();
   const crawlLogs = await listCrawlLogs(50);
+  const failureReviewQueue = buildFailureReviewQueue(crawlLogs).slice(0, 12);
   const totalSources = sources.length;
   const sourceSummary = sourceCategories.map((category) => ({
     category,
@@ -83,6 +84,58 @@ export default async function SourcesPage({ searchParams }: { searchParams?: Pro
             <p className="source-limit-note">
               本番環境に `NEXT_PUBLIC_SUPABASE_URL` と `SUPABASE_SERVICE_ROLE_KEY` が揃っていないため、クロールはデモメモリ実行になり、履歴や取得結果が永続保存されません。
             </p>
+          )}
+        </section>
+
+        <section className="card section failure-review-section">
+          <div className="section-head">
+            <div>
+              <h2>接続失敗の変更検討</h2>
+              <p>失敗が続く情報源を、RSS、API、サイトマップ、公式ニュース一覧など別の収集方式へ切り替える候補として整理します。</p>
+            </div>
+            <span className="pill">{failureReviewQueue.length} candidates</span>
+          </div>
+          {failureReviewQueue.length === 0 ? (
+            <p className="empty-note">変更検討が必要な失敗ログはまだありません。失敗が蓄積されると、ここに代替収集案が出ます。</p>
+          ) : (
+            <div className="failure-review-grid">
+              {failureReviewQueue.map((item) => (
+                <article className={`failure-review-card priority-${item.priority}`} key={item.sourceId}>
+                  <div className="failure-review-top">
+                    <span className="status-pill warning"><Shuffle size={14} />変更検討</span>
+                    <strong>{item.failures}回失敗</strong>
+                  </div>
+                  <h3>{item.sourceName}</h3>
+                  <p>{item.reason}</p>
+                  <dl>
+                    <div>
+                      <dt>現在</dt>
+                      <dd>{item.currentMethod}</dd>
+                    </div>
+                    <div>
+                      <dt>推奨</dt>
+                      <dd>{item.recommendedMethod}</dd>
+                    </div>
+                    <div>
+                      <dt>優先度</dt>
+                      <dd>{priorityLabel(item.priority)}</dd>
+                    </div>
+                  </dl>
+                  <div className="alternative-block">
+                    <span>代替URL候補</span>
+                    {item.candidateUrlPatterns.length > 0 ? (
+                      item.candidateUrlPatterns.slice(0, 3).map((url) => <code key={url}>{url}</code>)
+                    ) : (
+                      <small>URL候補なし。検索クエリで公式入口を再特定。</small>
+                    )}
+                  </div>
+                  <div className="alternative-block">
+                    <span>探索クエリ</span>
+                    {item.searchQueries.slice(0, 2).map((searchQuery) => <code key={searchQuery}>{searchQuery}</code>)}
+                  </div>
+                </article>
+              ))}
+            </div>
           )}
         </section>
 
@@ -241,6 +294,25 @@ type CrawlDiagnosisView = {
   detail: string;
   blocked: boolean;
   mitigation: string;
+  alternativeCollection?: {
+    recommendedMethod?: string;
+    candidateUrlPatterns?: string[];
+    searchQueries?: string[];
+    reviewPriority?: "high" | "medium" | "low";
+    reason?: string;
+  };
+};
+
+type FailureReviewItem = {
+  sourceId: string;
+  sourceName: string;
+  failures: number;
+  priority: "high" | "medium" | "low";
+  currentMethod: string;
+  recommendedMethod: string;
+  reason: string;
+  candidateUrlPatterns: string[];
+  searchQueries: string[];
 };
 
 function parseCrawlDiagnosis(log: CrawlLogWithSource): CrawlDiagnosisView {
@@ -270,6 +342,7 @@ function parseCrawlDiagnosis(log: CrawlLogWithSource): CrawlDiagnosisView {
       httpStatus: number;
       targetUrl: string;
       mitigation: string;
+      alternativeCollection: CrawlDiagnosisView["alternativeCollection"];
     }>;
     const label = [
       parsed.failureType ? failureTypeLabel(parsed.failureType) : "取得失敗",
@@ -280,7 +353,8 @@ function parseCrawlDiagnosis(log: CrawlLogWithSource): CrawlDiagnosisView {
       label,
       detail: [parsed.message, parsed.targetUrl].filter(Boolean).join(" - "),
       blocked: Boolean(parsed.blocked),
-      mitigation: parsed.mitigation || "エラー文を確認し、公式RSS/API/軽量ページへの差し替えを検討する。"
+      mitigation: parsed.mitigation || "エラー文を確認し、公式RSS/API/軽量ページへの差し替えを検討する。",
+      alternativeCollection: parsed.alternativeCollection
     };
   } catch {
     return {
@@ -289,6 +363,88 @@ function parseCrawlDiagnosis(log: CrawlLogWithSource): CrawlDiagnosisView {
       blocked: /403|401|429|451|forbidden|rate/i.test(log.error_message),
       mitigation: "HTTPステータスと公式サイト構造を確認し、RSS/API/プレス一覧への差し替えを検討する。"
     };
+  }
+}
+
+function buildFailureReviewQueue(logs: CrawlLogWithSource[]): FailureReviewItem[] {
+  const failedLogs = logs.filter((log) => log.status !== "success");
+  const bySource = new Map<string, FailureReviewItem>();
+
+  for (const log of failedLogs) {
+    const diagnosis = parseCrawlDiagnosis(log);
+    const source = log.sources;
+    const fallbackPlan = buildFallbackAlternativePlan(log, diagnosis);
+    const plan = diagnosis.alternativeCollection ?? fallbackPlan;
+    const existing = bySource.get(log.source_id);
+    const nextPriority = maxPriority(existing?.priority, plan.reviewPriority ?? fallbackPlan.reviewPriority);
+
+    bySource.set(log.source_id, {
+      sourceId: log.source_id,
+      sourceName: source?.name ?? log.source_id,
+      failures: (existing?.failures ?? 0) + 1,
+      priority: nextPriority,
+      currentMethod: `${source?.source_type ?? "Unknown"} / ${source?.crawl_frequency ?? "unknown"}`,
+      recommendedMethod: plan.recommendedMethod ?? fallbackPlan.recommendedMethod,
+      reason: plan.reason ?? fallbackPlan.reason,
+      candidateUrlPatterns: uniqueList([...(existing?.candidateUrlPatterns ?? []), ...(plan.candidateUrlPatterns ?? [])]).slice(0, 5),
+      searchQueries: uniqueList([...(existing?.searchQueries ?? []), ...(plan.searchQueries ?? [])]).slice(0, 5)
+    });
+  }
+
+  return Array.from(bySource.values()).sort((a, b) => {
+    const priorityDiff = priorityWeight(b.priority) - priorityWeight(a.priority);
+    if (priorityDiff !== 0) return priorityDiff;
+    return b.failures - a.failures;
+  });
+}
+
+function buildFallbackAlternativePlan(log: CrawlLogWithSource, diagnosis: CrawlDiagnosisView) {
+  const url = log.sources?.url ?? "";
+  const origin = safeOrigin(url);
+  const domain = origin.replace(/^https?:\/\//, "");
+  const sourceName = log.sources?.name ?? "対象情報源";
+  const candidateUrlPatterns = origin ? [`${origin}/feed`, `${origin}/rss`, `${origin}/news`, `${origin}/press`, `${origin}/sitemap.xml`] : [];
+  const searchQueries = [
+    domain ? `site:${domain} ${sourceName} news OR press OR release` : `${sourceName} official news`,
+    `${sourceName} official RSS feed`,
+    `${sourceName} sitemap news press release`
+  ];
+
+  return {
+    recommendedMethod: diagnosis.blocked
+      ? "HTML直取得をやめ、公式RSS/API/サイトマップ/プレス一覧へ切り替え"
+      : "軽量な公式一覧、RSS、APIの順で代替入口を再探索",
+    candidateUrlPatterns,
+    searchQueries,
+    reviewPriority: diagnosis.blocked ? "high" as const : "medium" as const,
+    reason: diagnosis.blocked
+      ? "アクセス拒否やbot対策の疑いがあり、同じURLを繰り返すより許可された入口に変える方が安定します。"
+      : "失敗が続く場合は、現在URLの構造がクロールに向いていない可能性があります。"
+  };
+}
+
+function maxPriority(left: FailureReviewItem["priority"] | undefined, right: FailureReviewItem["priority"]) {
+  if (!left) return right;
+  return priorityWeight(left) >= priorityWeight(right) ? left : right;
+}
+
+function priorityWeight(priority: FailureReviewItem["priority"]) {
+  return { high: 3, medium: 2, low: 1 }[priority];
+}
+
+function priorityLabel(priority: FailureReviewItem["priority"]) {
+  return { high: "高", medium: "中", low: "低" }[priority];
+}
+
+function uniqueList(values: string[]) {
+  return Array.from(new Set(values.filter(Boolean)));
+}
+
+function safeOrigin(url: string) {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return "";
   }
 }
 

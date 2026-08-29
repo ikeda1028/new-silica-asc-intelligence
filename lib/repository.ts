@@ -111,7 +111,7 @@ export async function listCrawlLogs(limit = 40) {
 
   const { data, error } = await supabase
     .from("crawl_logs")
-    .select("*, sources(name, url, country, region, category)")
+    .select("*, sources(name, url, country, region, category, source_type, crawl_frequency)")
     .order("started_at", { ascending: false })
     .limit(limit);
   if (error) throw error;
