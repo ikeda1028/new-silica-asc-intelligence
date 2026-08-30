@@ -107,11 +107,12 @@ export default async function Home({ searchParams }: { searchParams?: Promise<{ 
           </div>
           <div className="asc-genre-grid">
             {nsjGenres.map((genre, index) => (
-              <article key={genre.name}>
+              <Link className="asc-genre-card" href={`/genres/${genre.slug}`} key={genre.name}>
                 <span>{String(index + 1).padStart(2, "0")}</span>
                 <strong>{genre.name}</strong>
                 <p>{genre.thesis}</p>
-              </article>
+                <small>詳細を見る <ArrowRight size={14} /></small>
+              </Link>
             ))}
           </div>
         </section>

@@ -221,7 +221,7 @@ select {
   gap: 12px;
 }
 
-.asc-genre-grid article {
+.asc-genre-card {
   display: grid;
   align-content: start;
   gap: 8px;
@@ -230,6 +230,15 @@ select {
   border: 1px solid var(--panel-border);
   border-radius: 8px;
   background: linear-gradient(180deg, #ffffff 0%, #f7fbfa 100%);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.asc-genre-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--panel-border));
+  box-shadow: 0 12px 32px rgba(16, 80, 80, 0.12);
+  transform: translateY(-2px);
 }
 
 .asc-genre-grid span {
@@ -247,6 +256,203 @@ select {
   color: var(--muted);
   font-size: 12px;
   line-height: 1.55;
+}
+
+.asc-genre-card small {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: end;
+  margin-top: 8px;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 760;
+}
+
+.genre-detail-hero {
+  margin-bottom: 18px;
+}
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 18px;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 760;
+  text-decoration: none;
+}
+
+.genre-detail-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 180px;
+  gap: 24px;
+  align-items: end;
+}
+
+.genre-detail-head span {
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.genre-detail-head h1 {
+  margin: 8px 0 12px;
+  font-size: clamp(32px, 5vw, 58px);
+  line-height: 1;
+}
+
+.genre-detail-head p {
+  max-width: 880px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1.75;
+}
+
+.genre-score-panel {
+  display: grid;
+  gap: 5px;
+  padding: 16px;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  background: #f7fbfa;
+}
+
+.genre-score-panel strong {
+  font-size: 42px;
+  line-height: 1;
+}
+
+.genre-score-panel small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.genre-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  margin-bottom: 18px;
+}
+
+.genre-question-list,
+.genre-signal-list,
+.genre-query-list {
+  display: grid;
+  gap: 10px;
+}
+
+.genre-question-list div {
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  background: #fbfcfe;
+}
+
+.genre-question-list span {
+  color: var(--accent);
+  font-weight: 800;
+}
+
+.genre-question-list p {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.signal-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.signal-chip-list span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 720;
+}
+
+.genre-point-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.genre-point-list li {
+  padding: 12px;
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  background: #fbfcfe;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.genre-point-list.risk li {
+  border-left-color: #d85a4f;
+  background: #fff8f7;
+}
+
+.genre-source-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.genre-source-grid a,
+.genre-signal-list a,
+.genre-query-list a {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  background: #fff;
+  color: inherit;
+  text-decoration: none;
+}
+
+.genre-source-grid a:hover,
+.genre-signal-list a:hover,
+.genre-query-list a:hover {
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--panel-border));
+}
+
+.genre-source-grid strong,
+.genre-signal-list strong {
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.genre-source-grid span,
+.genre-source-grid small,
+.genre-signal-list span {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.genre-query-list a {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 760;
 }
 
 .card {
@@ -3443,6 +3649,9 @@ select {
   .source-filter-form,
   .source-summary-grid,
   .failure-review-grid,
+  .genre-detail-head,
+  .genre-detail-grid,
+  .genre-source-grid,
   .next-question-grid,
   .history-grid,
   .era-grid,
