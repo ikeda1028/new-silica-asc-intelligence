@@ -2,9 +2,9 @@ import { Readability } from "@mozilla/readability";
 import * as cheerio from "cheerio";
 import { JSDOM } from "jsdom";
 import Parser from "rss-parser";
-import { insertCrawledItems, insertCrawlLog, markSourceCrawled } from "@/lib/repository";
+import { insertCrawledItems, insertCrawlLog, markSourceCrawled, patchSource } from "@/lib/repository";
 import { isSupabaseAdminConfigured } from "@/lib/supabase";
-import type { CrawledItem, Source } from "@/lib/types";
+import type { CrawledItem, Source, SourceType } from "@/lib/types";
 
 const parser = new Parser();
 
@@ -16,6 +16,7 @@ type CrawlFailureDiagnosis = {
   targetUrl: string;
   mitigation: string;
   alternativeCollection: AlternativeCollectionPlan;
+  autoRemediation?: AutoRemediationResult;
 };
 
 type AlternativeCollectionPlan = {
@@ -24,6 +25,22 @@ type AlternativeCollectionPlan = {
   searchQueries: string[];
   reviewPriority: "high" | "medium" | "low";
   reason: string;
+};
+
+type AutoRemediationResult = {
+  attempted: boolean;
+  switched: boolean;
+  fromUrl: string;
+  toUrl?: string;
+  sourceType?: SourceType;
+  itemsFound?: number;
+  reason: string;
+  attempts: Array<{
+    url: string;
+    sourceType: SourceType;
+    status: "success" | "failed";
+    error?: string;
+  }>;
 };
 
 class CrawlHttpError extends Error {
@@ -286,6 +303,112 @@ async function crawlWebsite(source: Source) {
   } satisfies CrawledItem];
 }
 
+async function crawlBySourceType(source: Source) {
+  return source.source_type === "RSS" || source.url.includes("rss") || source.url.includes("feed")
+    ? crawlRss(source)
+    : crawlWebsite(source);
+}
+
+function sourceWithCollectionRoute(source: Source, url: string, sourceType: SourceType): Source {
+  return {
+    ...source,
+    url,
+    source_type: sourceType
+  };
+}
+
+function inferSourceTypeFromUrl(url: string): SourceType {
+  return /(?:feed|rss|atom|index\.xml)(?:\/|\?|#|$)/i.test(url) ? "RSS" : "Website";
+}
+
+function buildAutoRemediationCandidates(source: Source, diagnosis: CrawlFailureDiagnosis) {
+  const original = normalizeComparableUrl(source.url);
+  const sourceOrigin = safeOrigin(source.url);
+
+  return diagnosis.alternativeCollection.candidateUrlPatterns
+    .filter((url) => {
+      if (!url || normalizeComparableUrl(url) === original) return false;
+      const candidateOrigin = safeOrigin(url);
+      return sourceOrigin && candidateOrigin === sourceOrigin;
+    })
+    .slice(0, 5)
+    .map((url) => ({
+      url,
+      sourceType: inferSourceTypeFromUrl(url)
+    }));
+}
+
+function normalizeComparableUrl(url: string) {
+  try {
+    return normalizeUrl(url).replace(/\/$/, "");
+  } catch {
+    return url.replace(/\/$/, "");
+  }
+}
+
+async function tryAutoRemediateSource(source: Source, diagnosis: CrawlFailureDiagnosis): Promise<{
+  remediation: AutoRemediationResult;
+  items: CrawledItem[];
+  updatedSource?: Source;
+}> {
+  const candidates = buildAutoRemediationCandidates(source, diagnosis);
+  const attempts: AutoRemediationResult["attempts"] = [];
+
+  if (candidates.length === 0) {
+    return {
+      remediation: {
+        attempted: false,
+        switched: false,
+        fromUrl: source.url,
+        reason: "同じ公式ドメイン内で安全に自動試行できる候補がありません。",
+        attempts
+      },
+      items: []
+    };
+  }
+
+  for (const candidate of candidates) {
+    try {
+      const candidateSource = sourceWithCollectionRoute(source, candidate.url, candidate.sourceType);
+      const items = await crawlBySourceType(candidateSource);
+      if (items.length === 0) throw new Error("Alternative source returned 0 items");
+      attempts.push({ url: candidate.url, sourceType: candidate.sourceType, status: "success" });
+      return {
+        remediation: {
+          attempted: true,
+          switched: true,
+          fromUrl: source.url,
+          toUrl: candidate.url,
+          sourceType: candidate.sourceType,
+          itemsFound: items.length,
+          reason: "代替候補で取得に成功したため、情報源の取得URLと種別を自動で切り替えました。",
+          attempts
+        },
+        items,
+        updatedSource: candidateSource
+      };
+    } catch (error) {
+      attempts.push({
+        url: candidate.url,
+        sourceType: candidate.sourceType,
+        status: "failed",
+        error: error instanceof Error ? error.message : "Unknown error"
+      });
+    }
+  }
+
+  return {
+    remediation: {
+      attempted: true,
+      switched: false,
+      fromUrl: source.url,
+      reason: "代替候補を自動試行しましたが、成功した候補がありませんでした。検索クエリで新しい公式入口を探してください。",
+      attempts
+    },
+    items: []
+  };
+}
+
 function crawlDemo(source: Source) {
   const now = new Date().toISOString();
   return Array.from({ length: 3 }).map((_, index) => {
@@ -317,9 +440,7 @@ export async function crawlSource(source: Source) {
   try {
     const items = !isSupabaseAdminConfigured
       ? crawlDemo(source)
-      : source.source_type === "RSS" || source.url.includes("rss") || source.url.includes("feed")
-      ? await crawlRss(source)
-      : await crawlWebsite(source);
+      : await crawlBySourceType(source);
     const saved = await insertCrawledItems(items);
     await markSourceCrawled(source.id);
     await insertCrawlLog({
@@ -334,6 +455,39 @@ export async function crawlSource(source: Source) {
     return { source: source.name, itemsFound: items.length, itemsSaved: saved.length };
   } catch (error) {
     const diagnosis = diagnoseCrawlFailure(error, source);
+
+    if (isSupabaseAdminConfigured) {
+      const { remediation, items, updatedSource } = await tryAutoRemediateSource(source, diagnosis);
+      diagnosis.autoRemediation = remediation;
+
+      if (remediation.switched && updatedSource) {
+        const saved = await insertCrawledItems(items);
+        await patchSource(source.id, {
+          url: updatedSource.url,
+          source_type: updatedSource.source_type,
+          crawl_frequency: diagnosis.failureType === "rate_limited" ? "weekly" : source.crawl_frequency
+        });
+        await markSourceCrawled(source.id);
+        await insertCrawlLog({
+          id: crypto.randomUUID(),
+          source_id: source.id,
+          started_at: startedAt,
+          finished_at: new Date().toISOString(),
+          status: "partial",
+          items_found: items.length,
+          items_saved: saved.length,
+          error_message: JSON.stringify(diagnosis)
+        });
+        return {
+          source: source.name,
+          itemsFound: items.length,
+          itemsSaved: saved.length,
+          autoRemediated: true,
+          switchedTo: updatedSource.url
+        };
+      }
+    }
+
     await insertCrawlLog({
       id: crypto.randomUUID(),
       source_id: source.id,

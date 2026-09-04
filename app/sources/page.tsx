@@ -91,12 +91,12 @@ export default async function SourcesPage({ searchParams }: { searchParams?: Pro
           <div className="section-head">
             <div>
               <h2>接続失敗の変更検討</h2>
-              <p>失敗が続く情報源を、RSS、API、サイトマップ、公式ニュース一覧など別の収集方式へ切り替える候補として整理します。</p>
+              <p>失敗した情報源は、同じ公式ドメイン内のRSS、サイトマップ、ニュース一覧などを自動試行します。成功したものは自動で切り替え、未解決だけをここに残します。</p>
             </div>
             <span className="pill">{failureReviewQueue.length} candidates</span>
           </div>
           {failureReviewQueue.length === 0 ? (
-            <p className="empty-note">変更検討が必要な失敗ログはまだありません。失敗が蓄積されると、ここに代替収集案が出ます。</p>
+            <p className="empty-note">変更検討が必要な失敗ログはまだありません。自動切替できない失敗が蓄積されると、ここに代替収集案が出ます。</p>
           ) : (
             <div className="failure-review-grid">
               {failureReviewQueue.map((item) => (
@@ -301,6 +301,15 @@ type CrawlDiagnosisView = {
     reviewPriority?: "high" | "medium" | "low";
     reason?: string;
   };
+  autoRemediation?: {
+    attempted?: boolean;
+    switched?: boolean;
+    fromUrl?: string;
+    toUrl?: string;
+    sourceType?: string;
+    itemsFound?: number;
+    reason?: string;
+  };
 };
 
 type FailureReviewItem = {
@@ -343,18 +352,23 @@ function parseCrawlDiagnosis(log: CrawlLogWithSource): CrawlDiagnosisView {
       targetUrl: string;
       mitigation: string;
       alternativeCollection: CrawlDiagnosisView["alternativeCollection"];
+      autoRemediation: CrawlDiagnosisView["autoRemediation"];
     }>;
-    const label = [
+    const labelParts = [
       parsed.failureType ? failureTypeLabel(parsed.failureType) : "取得失敗",
       parsed.httpStatus ? `HTTP ${parsed.httpStatus}` : ""
-    ].filter(Boolean).join(" / ");
+    ].filter(Boolean);
+    if (parsed.autoRemediation?.switched) labelParts.unshift("自動切替済み");
 
     return {
-      label,
+      label: labelParts.join(" / "),
       detail: [parsed.message, parsed.targetUrl].filter(Boolean).join(" - "),
       blocked: Boolean(parsed.blocked),
-      mitigation: parsed.mitigation || "エラー文を確認し、公式RSS/API/軽量ページへの差し替えを検討する。",
-      alternativeCollection: parsed.alternativeCollection
+      mitigation: parsed.autoRemediation?.switched && parsed.autoRemediation.toUrl
+        ? `自動切替済み: ${parsed.autoRemediation.toUrl}`
+        : parsed.mitigation || "エラー文を確認し、公式RSS/API/軽量ページへの差し替えを検討する。",
+      alternativeCollection: parsed.alternativeCollection,
+      autoRemediation: parsed.autoRemediation
     };
   } catch {
     return {
@@ -367,7 +381,10 @@ function parseCrawlDiagnosis(log: CrawlLogWithSource): CrawlDiagnosisView {
 }
 
 function buildFailureReviewQueue(logs: CrawlLogWithSource[]): FailureReviewItem[] {
-  const failedLogs = logs.filter((log) => log.status !== "success");
+  const failedLogs = logs.filter((log) => {
+    if (log.status === "success") return false;
+    return !parseCrawlDiagnosis(log).autoRemediation?.switched;
+  });
   const bySource = new Map<string, FailureReviewItem>();
 
   for (const log of failedLogs) {
